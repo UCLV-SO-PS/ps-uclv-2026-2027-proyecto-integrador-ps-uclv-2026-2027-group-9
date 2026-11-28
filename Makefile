@@ -44,7 +44,7 @@ TEST_UTILS = tests/test_utils
 .DEFAULT_GOAL := all
 
 # Objetivos que no representan archivos fisicos.
-.PHONY: all clean test smoke-test rebuild
+.PHONY: all clean test smoke-test integration-test rebuild
 
 # ------------------------------------------------------------
 # Compilacion general del proyecto
@@ -107,6 +107,12 @@ test: all $(TEST_MONITOR) $(TEST_UTILS)
 # Compila el servidor si es necesario y ejecuta el Smoke Test.
 smoke-test: $(SERVER)
 	./$(SERVER) --test-run
+
+# Ejecuta las pruebas integrales del cliente y servidor.
+# El programa de pruebas gestiona el ciclo de vida
+# del servidor de forma automatica.
+integration-test: all
+	python3 tests/test_integracion.py
 
 # ------------------------------------------------------------
 # Limpieza de archivos generados

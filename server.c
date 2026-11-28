@@ -30,12 +30,38 @@
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <poll.h>
 
 /** Capacidad solicitada para la cola de conexiones pendientes. */
 #define COLA_CONEXIONES 32
 
 /** Tiempo de espera por operacion de comunicacion, en segundos. */
 #define TIEMPO_ESPERA 30
+
+/**
+ * @brief Indicador de finalizacion ordenada del servidor.
+ *
+ * Se modifica desde el manejador de SIGTERM y se consulta
+ * desde el ciclo principal de aceptacion de conexiones.
+ */
+static volatile sig_atomic_t finalizar_servidor = 0;
+
+/**
+ * @brief Solicita la finalizacion ordenada del servidor.
+ *
+ * Manejador asincrono de SIGTERM. Se limita a modificar
+ * el indicador de finalizacion, dejando la liberacion
+ * de recursos al flujo principal del programa.
+ *
+ * @param senal Numero de la señal recibida.
+ */
+static void solicitar_finalizacion(int senal)
+{
+    (void)senal;
+
+    finalizar_servidor = 1;
+}
 
 /**
  * @brief Recolecta los procesos hijos que han finalizado.
@@ -89,6 +115,9 @@ static void recolectar_hijos(int senal)
  * Durante la prueba automatica, los hijos se recolectan
  * explicitamente mediante waitpid().
  *
+ * SIGTERM permite solicitar la finalizacion ordenada
+ * del proceso padre durante la ejecucion normal.
+ *
  * @param prueba Indica si se ejecuta el modo --test-run.
  * @return 0 si la configuracion es correcta;
  *        -1 si ocurre un error.
@@ -124,7 +153,25 @@ static int configurar_senales(int prueba)
         accion.sa_flags = SA_RESTART | SA_NOCLDSTOP;
     }
 
-    return sigaction(SIGCHLD, &accion, NULL);
+    /* Configurar el tratamiento de SIGCHLD. */
+    if (sigaction(SIGCHLD, &accion, NULL) == -1) {
+    return -1;
+}
+
+    /*
+     * En ejecucion normal, SIGTERM solicita una
+    * finalizacion ordenada del servidor.
+     */
+    if (!prueba) {
+        accion.sa_handler = solicitar_finalizacion;
+        accion.sa_flags = 0;
+
+        if (sigaction(SIGTERM, &accion, NULL) == -1) {
+            return -1;
+        }
+    }
+
+    return 0;
 }
 
 /**
@@ -353,6 +400,11 @@ static int atender_solicitud(int fd)
  * @param fd_extra Descriptor adicional heredado que debe
  *                 cerrar el hijo durante el smoke test.
  *                 Se utiliza -1 en la ejecucion normal.
+ * @param ipc_correcto Puntero donde se informa si la
+ *                     direccion IP fue recibida y validada
+ *                     correctamente por el padre.
+ *                     Puede ser NULL si no se requiere
+ *                     recuperar este resultado.
  *
  * @return PID del hijo creado;
  *        -1 si no se puede crear la tuberia o el proceso.
@@ -364,10 +416,20 @@ static pid_t despachar(
     int escucha,
     int cliente,
     const struct sockaddr_in *direccion,
-    int fd_extra
+    int fd_extra,
+    bool *ipc_correcto
 )
 {
     int p[2];
+
+    /*
+     * Inicializar el resultado de la comunicacion IPC.
+     * Solo se modifica a true despues de recibir y
+     * comprobar correctamente la direccion IP.
+     */
+    if (ipc_correcto != NULL) {
+        *ipc_correcto = false;
+    }
 
     /* Crear la tuberia antes de generar el nuevo proceso. */
     if (pipe(p) == -1) {
@@ -391,6 +453,31 @@ static pid_t despachar(
 
     /* ================= PROCESO HIJO ================= */
     if (pid == 0) {
+
+        /*
+         * Restablecer el comportamiento predeterminado de
+         * SIGTERM en el hijo. El manejador de finalizacion
+         * ordenada pertenece al proceso padre.
+         */
+        struct sigaction accion_hijo = {0};
+
+        accion_hijo.sa_handler = SIG_DFL;
+
+        if (sigemptyset(&accion_hijo.sa_mask) == -1 ||
+            sigaction(SIGTERM, &accion_hijo, NULL) == -1 ||
+            finalizar_servidor) {
+
+            close(escucha);
+            close(p[0]);
+            close(p[1]);
+            close(cliente);
+
+            if (fd_extra >= 0) {
+                close(fd_extra);
+            }
+
+            _exit(EXIT_FAILURE);
+        }
 
         /* El hijo no acepta conexiones ni lee de la tuberia. */
         close(escucha);
@@ -482,10 +569,21 @@ static pid_t despachar(
 
     close(p[0]);
 
-    if (resultado == 0) {
+    /*
+     * Garantizar que el buffer recibido pueda tratarse
+     * como una cadena del lenguaje C.
+     */
+    ip[sizeof ip - 1] = '\0';
 
-        /* Garantizar la terminacion de la cadena recibida. */
-        ip[sizeof ip - 1] = '\0';
+    /* Comprobar que la IP recibida coincide con la del cliente. */
+    struct in_addr ip_recibida = {0};
+
+    if (resultado == 0 && inet_pton(AF_INET, ip, &ip_recibida) == 1 &&
+        ip_recibida.s_addr == direccion->sin_addr.s_addr) {
+
+        if (ipc_correcto != NULL) {
+            *ipc_correcto = true;
+        }
 
         printf(
             "Cliente IP: %s | PID hijo: %ld\n",
@@ -612,12 +710,16 @@ static int prueba_automatica(void)
     /*
      * Utilizar el mismo mecanismo de despacho empleado
      * durante la ejecucion normal del servidor.
-     */
+     *
+     * Recuperar tambien el resultado de la comunicacion IPC. */
+    bool ipc_correcto = false;
+
     hijo = despachar(
         escucha,
         conectado,
         &remoto,
-        cliente
+        cliente,
+        &ipc_correcto
     );
 
     /*
@@ -625,6 +727,7 @@ static int prueba_automatica(void)
      * los bytes de la respuesta coinciden con lo esperado.
      */
     if (hijo == -1 ||
+        !ipc_correcto ||
         enviar_completo(
             cliente,
             "S01E05",
@@ -755,8 +858,88 @@ int main(int argc, char *argv[])
 
     fflush(stdout);
 
+    /*
+     * Configurar el socket de escucha en modo no bloqueante.
+     * Esto evita permanecer indefinidamente en accept()
+     * cuando se solicita la finalizacion del servidor.
+     */
+    int flags = fcntl(escucha, F_GETFL);
+
+    if (flags == -1 ||
+        fcntl(
+            escucha,
+            F_SETFL,
+            flags | O_NONBLOCK
+        ) == -1) {
+
+        perror("Configuracion del socket de escucha");
+
+        close(escucha);
+
+        return EXIT_FAILURE;
+    }
+
+    /*
+     * Descriptor supervisado mediante poll().
+     * POLLIN indica que existe actividad de lectura,
+     * como una conexion pendiente de aceptar.
+     */
+    struct pollfd descriptor = {
+        .fd = escucha,
+        .events = POLLIN,
+        .revents = 0
+    };
+
     /* Ciclo principal de aceptacion de conexiones. */
-    for (;;) {
+    while (!finalizar_servidor) {
+
+        /*
+         * Esperar conexiones durante un intervalo limitado.
+         * El tiempo de espera permite comprobar nuevamente
+         * el indicador de finalizacion sin espera activa.
+         */
+        int disponible = poll(&descriptor, 1, 500);
+
+        /* Comprobar si se recibio SIGTERM. */
+        if (finalizar_servidor) {
+            break;
+        }
+
+        if (disponible == -1) {
+
+            if (errno == EINTR) {
+                continue;
+            }
+
+            perror("poll");
+
+            close(escucha);
+
+            return EXIT_FAILURE;
+        }
+
+        /* No existen conexiones pendientes. */
+        if (disponible == 0) {
+            continue;
+        }
+
+        /* Comprobar errores del socket supervisado. */
+        if (descriptor.revents &
+            (POLLERR | POLLHUP | POLLNVAL)) {
+
+            fputs(
+                "ERROR: socket de escucha no disponible.\n",
+                stderr
+            );
+
+            close(escucha);
+
+            return EXIT_FAILURE;
+        }
+
+        if (!(descriptor.revents & POLLIN)) {
+            continue;
+        }
 
         struct sockaddr_in direccion = {0};
 
@@ -768,10 +951,13 @@ int main(int argc, char *argv[])
         if (cliente == -1) {
 
             /*
-             * Una conexion abortada no debe provocar
-             * la finalizacion del servidor.
+             * Gestionar conexiones abortadas o la ausencia
+             * temporal de conexiones disponibles.
              */
-            if (errno == ECONNABORTED) {
+            if (errno == ECONNABORTED ||
+                errno == EAGAIN ||
+                errno == EWOULDBLOCK) {
+
                 continue;
             }
 
@@ -783,18 +969,38 @@ int main(int argc, char *argv[])
         }
 
         /*
-         * Crear un hijo independiente para cada conexion.
-         * Ante fallos de recursos se evita repetir la
-         * operacion inmediatamente de forma continua.
+         * Evitar iniciar una nueva atencion cuando
+         * se ha solicitado finalizar el servidor.
          */
+        if (finalizar_servidor) {
+
+            close(cliente);
+
+            break;
+        }
+
+        /* Crear un hijo para atender la conexion. */
         if (despachar(
                 escucha,
                 cliente,
                 &direccion,
-                -1
+                -1,
+                NULL
             ) == -1) {
 
             sleep(1);
         }
     }
+
+    /* Liberar explicitamente el socket de escucha. */
+    if (close(escucha) == -1) {
+
+        perror("Cierre del socket de escucha");
+
+        return EXIT_FAILURE;
+    }
+
+    puts("Servidor finalizado correctamente.");
+
+    return EXIT_SUCCESS;
 }
