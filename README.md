@@ -9,6 +9,7 @@
 - Curso escolar: 2026-2027.
 - Proyecto: Tarea Integradora Final.
 - Equipo: Grupo 9 (Team Cherry).
+- Nota: 5
 
 ## 1. Integrantes
 
