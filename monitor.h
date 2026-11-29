@@ -6,8 +6,6 @@
  * necesarias para consultar las calificaciones IMDb de la serie
  * A Knight of the Seven Kingdoms.
  *
- * Proyecto Final de Programacion de Sistemas.
- * Curso 2026-2027. Grupo 9.
  */
 
 #ifndef MONITOR_H

@@ -12,8 +12,6 @@ la ejecucion de las pruebas.
 
 Requiere Linux, Python 3 y los ejecutables server y client.
 
-Proyecto Final de Programacion de Sistemas.
-Curso 2026-2027. Grupo 9.
 """
 
 import os

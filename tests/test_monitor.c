@@ -5,8 +5,6 @@
  * Verifica la integridad de los datos oficiales, la validacion
  * de codigos y la busqueda de episodios existentes e inexistentes.
  *
- * Proyecto Final de Programacion de Sistemas.
- * Curso 2026-2027. Grupo 9.
  */
 
 #include "monitor.h"

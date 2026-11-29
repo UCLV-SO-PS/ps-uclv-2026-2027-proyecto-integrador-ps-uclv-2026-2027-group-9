@@ -12,8 +12,6 @@
  * Las consultas y operaciones auxiliares se realizan mediante
  * las funciones proporcionadas por la biblioteca libmonitor.a.
  *
- * Proyecto Final de Programacion de Sistemas.
- * Curso 2026-2027. Grupo 9.
  */
 
 #define _POSIX_C_SOURCE 200809L

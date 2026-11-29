@@ -650,9 +650,3 @@ Los commits documentan la incorporación de los módulos, el servidor concurrent
 La rama main se reserva para la integración de la versión destinada a la entrega final.
 
 ---
-
-Proyecto Final de Programación de Sistemas.
-
-Universidad Central «Marta Abreu» de Las Villas.
-
-Curso 2026-2027. Grupo 9.

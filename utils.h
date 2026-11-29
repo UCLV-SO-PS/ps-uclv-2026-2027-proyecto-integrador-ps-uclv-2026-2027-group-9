@@ -6,8 +6,6 @@
  * descriptores, envio de datos mediante sockets TCP, recepcion
  * de codigos y construccion de respuestas textuales.
  *
- * Proyecto Final de Programacion de Sistemas.
- * Curso 2026-2027. Grupo 9.
  */
 
 #ifndef UTILS_H

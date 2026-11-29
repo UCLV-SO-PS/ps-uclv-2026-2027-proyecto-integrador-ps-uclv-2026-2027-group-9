@@ -12,8 +12,6 @@
  * Reutiliza las funciones auxiliares y las constantes
  * proporcionadas por la biblioteca estatica libmonitor.a.
  *
- * Proyecto Final de Programacion de Sistemas.
- * Curso 2026-2027. Grupo 9.
  */
 
 #define _POSIX_C_SOURCE 200809L

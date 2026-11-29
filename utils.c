@@ -6,8 +6,6 @@
  * de datos mediante descriptores y sockets, asi como la
  * construccion de respuestas textuales.
  *
- * Proyecto Final de Programacion de Sistemas.
- * Curso 2026-2027. Grupo 9.
  */
 
 #include "utils.h"

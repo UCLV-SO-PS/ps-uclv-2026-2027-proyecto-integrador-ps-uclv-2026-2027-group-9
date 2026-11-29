@@ -7,8 +7,6 @@ de conexiones independientes.
 
 Requiere que el servidor este ejecutandose en el puerto 6666.
 
-Proyecto Final de Programacion de Sistemas.
-Curso 2026-2027. Grupo 9.
 """
 
 import socket

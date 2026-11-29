@@ -6,8 +6,6 @@
  * oficial del proyecto y las operaciones de validacion,
  * busqueda y conteo de episodios.
  *
- * Proyecto Final de Programacion de Sistemas.
- * Curso 2026-2027. Grupo 9.
  */
 
 #include "monitor.h"

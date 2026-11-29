@@ -6,8 +6,6 @@
  * tuberias, la comunicacion mediante sockets, la recepcion
  * de codigos, el formato de respuestas y el manejo de errores.
  *
- * Proyecto Final de Programacion de Sistemas.
- * Curso 2026-2027. Grupo 9.
  */
 
 #include "utils.h"
